@@ -35,11 +35,24 @@ public sealed class MsgFunction : BaseFunction
     /// to preserve other custom commands in the file.
     /// </summary>
     /// <exception cref="ArgumentException">Thrown when the required tier is missing in the configuration.</exception>
+    /// <summary>
+    /// Generates or updates the tellraw announcement message.
+    /// Identifies the existing announcement by looking for standard BACAP placeholders
+    /// to preserve other custom commands in the file.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when the advancement tier is not supported.</exception>
     [PublicAPI]
     public override void Update()
     {
-
         var entry = BacapAdvancement.Tier.GetDefaultMessage();
+
+        BacapTab? targetTab = null;
+        if (entry.TranslationKey.Contains("%5$s", StringComparison.OrdinalIgnoreCase))
+        {
+            targetTab = BacapAdvancement.Datapack.Settings.TryGetMilestoneTab(BacapAdvancement.McPath, out var milestoneTab)
+                ? milestoneTab
+                : BacapAdvancement.Tab;
+        }
 
         var newCommand = CreateMessage(
             rootTranslationKey: entry.TranslationKey,
@@ -47,13 +60,12 @@ public sealed class MsgFunction : BaseFunction
             titleColor: entry.TitleColor,
             advancementDesc: BacapAdvancement.CleanDescriptionText,
             descColor: entry.DescriptionColor,
-            tab: BacapAdvancement.Tab
+            tab: BacapAdvancement.Tab,
+            targetTab: targetTab
         );
 
-        // Convert the command to whatever line model Function.Lines expects
         var newLine = newCommand.ToLine();
 
-        // Find the existing tellraw command by checking the AST nodes directly.
         var existingIndex = Function.Lines.FindIndex(line =>
         {
             if (line is not ExecutableLine { Command: TellrawCommand tellCmd })
@@ -62,28 +74,35 @@ public sealed class MsgFunction : BaseFunction
             if (tellCmd.Target != Selector.AllPlayers)
                 return false;
 
-            // Safely check the translatable component properties directly via AST
             return tellCmd.Message is TranslatableComponent trans &&
                    trans.Translate.Contains("%1$s", StringComparison.OrdinalIgnoreCase);
-
         });
 
-        // Replace or Insert
         if (existingIndex >= 0)
-            // Replace the old message, leaving all other custom commands (titles, # comments) untouched
             Function.Lines[existingIndex] = newLine;
         else
-            // If not found, it's safer to insert the announcement at the very top of the file
             Function.Lines.Insert(0, newLine);
     }
 
+    /// <summary>
+    /// Builds the <see cref="TellrawCommand"/> announcement for an advancement.
+    /// </summary>
+    /// <param name="rootTranslationKey">The root translation key containing format placeholders.</param>
+    /// <param name="advancementTitle">The title or translation key of the advancement.</param>
+    /// <param name="titleColor">The color applied to the advancement title and brackets.</param>
+    /// <param name="advancementDesc">The cleaned description text for the hover tooltip.</param>
+    /// <param name="descColor">The color applied to the hover description.</param>
+    /// <param name="tab">The tab in which the advancement resides (shown in the hover tooltip).</param>
+    /// <param name="targetTab">Optional target tab inserted as <c>%2$s</c> for milestone and legend messages.</param>
+    /// <returns>A configured <see cref="TellrawCommand"/> targeting all players.</returns>
     private static TellrawCommand CreateMessage(
         string rootTranslationKey,
         string advancementTitle,
         string titleColor,
         string advancementDesc,
         string descColor,
-        BacapTab tab)
+        BacapTab tab,
+        BacapTab? targetTab = null)
     {
         var hoverText = new TranslatableComponent(
             Translate: advancementTitle,
@@ -109,15 +128,18 @@ public sealed class MsgFunction : BaseFunction
             )
         );
 
+        List<TextComponent> withArgs = [new SelectorComponent(Selector.SelectedPlayer)];
+
+        if (targetTab is not null)
+            withArgs.Add(new TranslatableComponent(targetTab.DisplayName));
+
+        withArgs.Add(new PlainTextComponent("[", Style: new TextStyle(Color: titleColor)));
+        withArgs.Add(advancementComponent);
+        withArgs.Add(new PlainTextComponent("]", Style: new TextStyle(Color: titleColor)));
+
         var rootMessage = new TranslatableComponent(
             Translate: rootTranslationKey,
-            With:
-            [
-                new SelectorComponent(Selector.SelectedPlayer),
-                new PlainTextComponent("[", Style: new TextStyle(Color: titleColor)),
-                advancementComponent,
-                new PlainTextComponent("]", Style: new TextStyle(Color: titleColor))
-            ]
+            With: withArgs
         );
 
         return new TellrawCommand(Target: Selector.AllPlayers, Message: rootMessage);

@@ -1,4 +1,5 @@
 ﻿using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 using BacapGenerator.Common;
 using BacapGenerator.Configuration;
 using BacapGenerator.Configuration.Exceptions;
@@ -73,6 +74,39 @@ public sealed class DatapackSettings
                       kvp => BacapTab.FromFolderName(kvp.Key),
                       kvp => kvp.Value)
                   ?? FrozenDictionary<BacapTab, string>.Empty;
+
+    /// <summary>
+    /// Gets the reverse mapping of milestone advancement Minecraft paths to their target tabs.
+    /// </summary>
+    private FrozenDictionary<string, BacapTab> MilestoneTabsByMcPath =>
+        field ??= MilestoneMcPaths.ToFrozenDictionary(
+            kvp => kvp.Value,
+            kvp => kvp.Key,
+            StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Attempts to resolve the target <see cref="BacapTab"/> associated with a milestone advancement path.
+    /// </summary>
+    /// <param name="mcPath">The Minecraft resource path of the advancement.</param>
+    /// <param name="tab">When this method returns, contains the target tab if found; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if <paramref name="mcPath"/> matches a configured milestone; otherwise, <see langword="false"/>.</returns>
+    /// <example>
+    /// <code>
+    /// if (settings.TryGetMilestoneTab("bacaped:bacap/enhanced_adventure_milestone", out var tab))
+    /// {
+    ///     Console.WriteLine(tab.DisplayName); // "Adventure"
+    /// }
+    /// </code>
+    /// </example>
+    [PublicAPI]
+    public bool TryGetMilestoneTab(string mcPath, [NotNullWhen(true)] out BacapTab? tab)
+    {
+        if (!string.IsNullOrWhiteSpace(mcPath))
+            return MilestoneTabsByMcPath.TryGetValue(mcPath, out tab);
+
+        tab = null;
+        return false;
+    }
 
     /// <summary>
     /// Gets the Minecraft resource path for the advancement legend reward.

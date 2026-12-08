@@ -2,6 +2,7 @@
 using BacapGenerator.Utils;
 using Core.Commands.Impl;
 using Core.Commands.Models;
+using Core.DataComponents.Components;
 using Core.Items;
 using Core.McFunctions.Models;
 using Core.McFunctions.Models.Interfaces;
@@ -56,7 +57,8 @@ public sealed class ItemRewardFunction : BaseFunction
         RewardItems = [];
         Update();
     }
-/// <summary>
+
+    /// <summary>
     /// Generates or updates the item reward commands (/give @s) and local announcements (/tellraw @s).
     /// Preserves any unrelated custom commands (like comments or particles) in the file.
     /// </summary>
@@ -173,29 +175,58 @@ public sealed class ItemRewardFunction : BaseFunction
     }
 
     /// <summary>
-    /// Creates the tellraw command for a specific item reward.
+    /// Creates the tellraw command for a specific item reward, including stored enchantments for enchanted books.
     /// </summary>
     /// <param name="item">The item stack to create the message for.</param>
     /// <returns>A tellraw command announcing the item reward.</returns>
-    /// <exception cref="KeyNotFoundException">Thrown when the item id is not found in the registry.</exception>
-    /// <example>
-    /// tellraw @s {"color":"green","text":" +16 ","extra":[{"translate":"item.minecraft.egg"}]}
-    /// </example>
+    /// <exception cref="KeyNotFoundException">Thrown when the item id or a stored enchantment is not found in the registry.</exception>
     private TellrawCommand CreateItemMessage(ItemStack item)
     {
         var itemIdWithoutNamespace = MinecraftUtils.StripNamespace(item.Id);
         if (!BacapAdvancement.Datapack.MinecraftData.Items.TryGetValue(itemIdWithoutNamespace, out var itemRegistryEntry))
             throw new KeyNotFoundException($"Item '{itemIdWithoutNamespace}' not found in Item registry.");
 
+        List<TextComponent> extra = [];
+
+        if (itemIdWithoutNamespace == "enchanted_book" && item.Components.TryGet<StoredEnchantmentsComponent>(out var storedEnchantments))
+        {
+            AppendEnchantments(extra, storedEnchantments);
+            extra.Add(new PlainTextComponent(" "));
+        }
+
+        extra.Add(new TranslatableComponent(itemRegistryEntry.TranslationKey));
+
         var rootMessage = new PlainTextComponent(
             Text: $" +{item.Count} ",
             Style: new TextStyle(Color: "green"),
-            Extra:
-            [
-                new TranslatableComponent(itemRegistryEntry.TranslationKey)
-            ]
+            Extra: extra
         );
 
         return new TellrawCommand(Target: Selector.SelectedPlayer, Message: rootMessage);
+    }
+
+    private void AppendEnchantments(
+        List<TextComponent> extra,
+        StoredEnchantmentsComponent enchantmentsComponent)
+    {
+        var enchantmentsRegistry = BacapAdvancement.Datapack.MinecraftData.Enchantments;
+        var isFirst = true;
+
+        foreach (var (rawEnchantId, level) in enchantmentsComponent.Levels)
+        {
+            var enchantId = MinecraftUtils.StripNamespace(rawEnchantId);
+            if (!enchantmentsRegistry.TryGetValue(enchantId, out _))
+                throw new KeyNotFoundException($"Enchantment '{enchantId}' not found in Enchantments registry.");
+
+            if (!isFirst)
+                extra.Add(new PlainTextComponent(", "));
+
+            isFirst = false;
+
+            extra.Add(new TranslatableComponent($"enchantment.{MinecraftUtils.GetNamespace(rawEnchantId)}.{enchantId}"));
+
+            extra.Add(new PlainTextComponent(" "));
+            extra.Add(new TranslatableComponent($"enchantment.level.{level}"));
+        }
     }
 }
