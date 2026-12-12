@@ -146,20 +146,51 @@ public sealed class ItemRewardFunction : BaseFunction
     }
 
     /// <summary>
-    /// Strictly verifies whether a <see cref="TextComponent"/> matches the AST structure
-    /// produced by <see cref="CreateItemMessage"/>:
-    /// <c>{"color":"green","text":" +&lt;int&gt; ","extra":[{"translate":"..."}]}</c>.
+    /// Strictly verifies whether a <see cref="TextComponent"/> matches either message structure
+    /// produced by <see cref="CreateItemMessage"/>, including the enchantments on a book.
     /// </summary>
     /// <param name="component">The root message component from a tellraw command.</param>
     /// <returns><see langword="true"/> if the component is an auto-generated item reward message; otherwise, <see langword="false"/>.</returns>
     private static bool IsGeneratedItemMessage(TextComponent? component)
     {
-        return component is PlainTextComponent
+        if (component is not PlainTextComponent
+            {
+                Style.Color: "green",
+                Text: var text,
+                Extra: { } extra
+            } || !IsPlusAmountPrefix(text))
+            return false;
+
+        if (extra is [TranslatableComponent { Translate.Length: > 0 }])
+            return true;
+
+        if (extra is not [.., PlainTextComponent { Text: " " }, TranslatableComponent { Translate: "item.minecraft.enchanted_book" }])
+            return false;
+
+        // Each enchantment has three components, with a comma between enchantments.
+        var enchantmentComponentCount = extra.Count - 2;
+        if (enchantmentComponentCount == 0)
+            return true;
+
+        if (enchantmentComponentCount % 4 != 3)
+            return false;
+
+        const string levelPrefix = "enchantment.level.";
+        for (var i = 0; i < enchantmentComponentCount; i += 4)
         {
-            Style.Color: "green",
-            Text: var text,
-            Extra: [TranslatableComponent { Translate.Length: > 0 }]
-        } && IsPlusAmountPrefix(text);
+            if (i > 0 && extra[i - 1] is not PlainTextComponent { Text: ", " })
+                return false;
+
+            if (extra[i] is not TranslatableComponent { Translate: { } enchantmentKey } ||
+                !enchantmentKey.StartsWith("enchantment.", StringComparison.Ordinal) ||
+                extra[i + 1] is not PlainTextComponent { Text: " " } ||
+                extra[i + 2] is not TranslatableComponent { Translate: { } levelKey } ||
+                !levelKey.StartsWith(levelPrefix, StringComparison.Ordinal) ||
+                !int.TryParse(levelKey.AsSpan(levelPrefix.Length), out _))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>

@@ -7,6 +7,7 @@ using Core.SNBT.Interfaces;
 using Core.SNBT.Nodes;
 using Core.TextComponents.Components;
 using Core.TextComponents.Models;
+using Core.Utils;
 using JetBrains.Annotations;
 
 namespace BacapGenerator.Advancements.Functions.Trophy;
@@ -99,6 +100,7 @@ public record TrophyReward(ItemStack Item, TrophyDeliveryType DeliveryType = Tro
     /// <summary>
     /// Sets or updates the trophy Lore component conforming to the standard BACAP template:
     /// custom description lines, an empty spacer, and the 'Awarded for achieving' footer.
+    /// Writes the description as one lore entry for Minecraft's tooltip wrapping by default.
     /// </summary>
     /// <param name="descriptionLines">The optional custom description lines.</param>
     /// <param name="advancementTitle">The name or translation key of the awarding advancement.</param>
@@ -124,12 +126,24 @@ public record TrophyReward(ItemStack Item, TrophyDeliveryType DeliveryType = Tro
 
         if (descriptionLines is not null)
         {
-            foreach (var descLine in descriptionLines)
-            {
-                if (string.IsNullOrWhiteSpace(descLine))
-                    continue;
+            var description = descriptionLines
+                .Where(line => !string.IsNullOrWhiteSpace(line))
+                .Select(line => line.Trim());
+            var descriptionStyle = new TextStyle(Color: descColor);
 
-                lines.Add(new TranslatableComponent(descLine.Trim(), Style: new TextStyle(Color: descColor)));
+            if (LoreTextWrapper.UsesManualWrapping(Item))
+            {
+                foreach (var line in description.SelectMany(line => LoreTextWrapper.WrapText(line)))
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                        lines.Add(new TranslatableComponent(line, Style: descriptionStyle));
+                }
+            }
+            else
+            {
+                var text = string.Join(' ', description);
+                if (text.Length > 0)
+                    lines.Add(new TranslatableComponent(text, Style: descriptionStyle));
             }
         }
 
@@ -207,16 +221,14 @@ public record TrophyReward(ItemStack Item, TrophyDeliveryType DeliveryType = Tro
             foreach (var setComponent in extraSetComponents)
                 item.Components.Set(setComponent);
 
-        // Generate Standard BACAP Lore (if caller didn't explicitly supply a custom LoreComponent, or if descriptionLines were provided)
-        if (descriptionLines is not null || !item.Components.Has<LoreComponent>())
+        if (extraRemoveComponents is not null)
+            foreach (var componentId in extraRemoveComponents)
+                item.Components.Remove(componentId);
+
+        // Generate standard lore using the final tooltip settings.
+        if (!item.Components.Removed.Contains(LoreComponent.ComponentId) &&
+            (descriptionLines is not null || !item.Components.Has<LoreComponent>()))
             trophy.SetStandardLore(descriptionLines, advancement);
-
-        // Process explicitly removed components
-        if (extraRemoveComponents is null)
-            return trophy;
-
-        foreach (var componentId in extraRemoveComponents)
-            item.Components.Remove(componentId);
 
         return trophy;
     }
@@ -258,7 +270,7 @@ public record TrophyReward(ItemStack Item, TrophyDeliveryType DeliveryType = Tro
             Item.Components.Set(new CustomDataComponent(new SnbtCompound(customDataTags)));
         }
 
-        // Standardize Lore: keep current description lines and re-apply advancement footer
+        // Rebuild the lore using the current tooltip settings and advancement footer.
         SetStandardLore(DescriptionLines, advancement);
     }
 
