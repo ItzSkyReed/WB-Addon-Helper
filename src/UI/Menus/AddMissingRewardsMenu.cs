@@ -150,6 +150,7 @@ public class AddMissingRewardsMenu(
                 $"[{bacapAdvancement.Tab.Color}]■[/] [{bacapAdvancement.Tab.Color}]{Markup.Escape(bacapAdvancement.Tab.DisplayName)}[/] " +
                 $"[Gray84]({bacapAdvancement.Tab.FolderName})[/]");
             table.AddRow($"[{TuiTheme.TablePropertyColor}]Tier[/]", $"[{bacapAdvancement.Tier.Color}]{bacapAdvancement.Tier.DisplayName}[/]");
+            table.AddRow($"[{TuiTheme.TablePropertyColor}]Physical File[/]", $"[grey]{Markup.Escape(adv.File.FullName)}[/]");
 
             // Existing item rewards overview
             var items = bacapAdvancement.ItemRewardFunction.RewardItems;
